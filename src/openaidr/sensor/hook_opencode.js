@@ -13,6 +13,15 @@ export const OpenAIDR = async ({ directory }) => {
   const identifier = value => typeof value === "string" && value.length > 0 && value.length <= 256;
   const zero = tokens => tokens && [tokens.input, tokens.output, tokens.reasoning,
     tokens.cache?.read, tokens.cache?.write].every(value => value === 0);
+  // Failure and stop events exist only for hosts whose installation registered them.
+  const reports = event => Array.isArray(openaidr.invocations?.[event]);
+  // Calls our own denial blocked are not failures, and each failed call is reported once.
+  const denied = new Set(), failed = new Set();
+  const remember = (set, id) => {
+    if (!identifier(id)) return;
+    set.add(id);
+    if (set.size > 4096) set.delete(set.values().next().value);
+  };
   async function usage(event) {
     if (!openaidr.telemetry) return;
     if (event?.type === "message.updated") {
@@ -92,6 +101,16 @@ export const OpenAIDR = async ({ directory }) => {
       return {};
     }
   }
+  // A tool that throws never reaches tool.execute.after; only its message part reports the error.
+  async function failure(part) {
+    if (part?.type !== "tool" || part.state?.status !== "error" || !identifier(part.callID)
+        || denied.has(part.callID) || failed.has(part.callID)) return;
+    remember(failed, part.callID);
+    await check("PostToolUseFailure", {
+      session_id: part.sessionID, tool_use_id: part.callID, tool_name: part.tool,
+      tool_input: part.state.input, error: String(part.state.error ?? ""),
+    });
+  }
   return {
     "tool.execute.before": async (input, output) => {
       const reply = await check("PreToolUse", {
@@ -99,10 +118,21 @@ export const OpenAIDR = async ({ directory }) => {
         tool_name: input?.tool, tool_input: output?.args,
       });
       if (reply.decision === "deny" && typeof reply.reason === "string") {
+        remember(denied, input?.callID);
         throw new Error(reply.reason || "Blocked by OpenAIDR policy");
       }
     },
     "tool.execute.after": async (input, output) => {
+      const exit = output?.metadata?.exit;
+      // A shell command that exits non-zero returns normally, so its status is the only failure signal.
+      if (reports("PostToolUseFailure") && Number.isSafeInteger(exit) && exit !== 0) {
+        remember(failed, input?.callID);
+        await check("PostToolUseFailure", {
+          session_id: input?.sessionID, tool_use_id: input?.callID, tool_name: input?.tool,
+          tool_input: input?.args, error: `Exit code: ${exit}\n${output?.output ?? ""}`,
+        });
+        return;
+      }
       await check("PostToolUse", {
         session_id: input?.sessionID, tool_use_id: input?.callID,
         tool_name: input?.tool, tool_input: input?.args, tool_response: output?.output,
@@ -118,6 +148,10 @@ export const OpenAIDR = async ({ directory }) => {
       await usage(event);
       if (event?.type === "session.created") {
         await check("SessionStart", { session_id: event.properties?.info?.id });
+      } else if (event?.type === "session.idle" && reports("Stop")) {
+        await check("Stop", { session_id: event.properties?.sessionID });
+      } else if (event?.type === "message.part.updated" && reports("PostToolUseFailure")) {
+        await failure(event.properties?.part);
       }
     },
   };

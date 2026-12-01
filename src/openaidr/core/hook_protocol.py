@@ -35,7 +35,9 @@ APP_EVENTS = {
     },
     "antigravity": {event: event for event in ("PreToolUse", "PostToolUse", "SessionStart", "Stop")},
     "opencode": dict(PLUGIN_EVENTS),
-    "kilo": dict(PLUGIN_EVENTS),
+    # Kilo Code also reports failed tool calls (a thrown tool error, or a shell command that exits
+    # non-zero) and the end of a turn. Both are recorded only: the agent has already moved on.
+    "kilo": {**PLUGIN_EVENTS, "PostToolUseFailure": "message.part.updated", "Stop": "session.idle"},
     "hermes": {
         "PreToolUse": "pre_tool_call", "PostToolUse": "post_tool_call",
         "UserPromptSubmit": "pre_llm_call", "Stop": "post_llm_call",

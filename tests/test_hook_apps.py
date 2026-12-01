@@ -319,6 +319,32 @@ def test_app_activity_uses_native_fields_and_capture_controls(tmp_path, backend_
         sensor.spool.close()
 
 
+def test_kilo_failed_call_reaches_the_sensor_with_its_exit_code_and_is_never_enforced(tmp_path, backend_hook):
+    from openaidr.sensor.config import Config
+    from openaidr.sensor.runtime import Sensor
+
+    sensor = Sensor(Config(tmp_path / "sensor.yaml", data_dir=str(tmp_path / "data"),
+                           server_url="http://127.0.0.1:9", sensor_id=str(uuid.uuid4()), sensor_token="test"))
+    try:
+        sensor.hooks.check = check = backend_hook(action="deny")
+        sensor.capture.update({key: True for key in ("prompt_text", "response_text", "tool_input", "tool_output")})
+        failure = {**PAYLOADS["kilo"], "hook_event_name": "PostToolUseFailure", "tool_use_id": "call-2",
+                   "error": "Exit code: 2\nboom"}
+        # The agent has already run the call, so even a denying backend cannot change what it receives.
+        assert sensor.hooks.evaluate(failure, PRODUCTS["kilo"])["output"] == {}
+        sensor.hooks.evaluate({**PAYLOADS["kilo"], "hook_event_name": "Stop"}, PRODUCTS["kilo"])
+        request, = check.requests
+        assert (request["hook_event"], request["availability"]) == ("PostToolUseFailure", "unsupported_boundary")
+        result = next(event for event in sensor.spool.read()["events"] if event["kind"] == "tool.result")
+        assert result["tool"]["call_id"] == "call-2" and "boom" in result["tool"]["output"]
+        assert result["command"]["exit_code"] == 2 and result["agent"]["product"] == "kilo-code"
+    finally:
+        sensor.client.close()
+        sensor.hook_clients.close()
+        sensor.telemetry.close()
+        sensor.spool.close()
+
+
 def test_app_homes_detection_and_disabled_settings(tmp_path, monkeypatch, sensor_executable):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     for key in ("COPILOT_HOME", "OPENCODE_CONFIG_DIR", "KILO_CONFIG_DIR", "XDG_CONFIG_HOME"):
@@ -589,3 +615,50 @@ def test_kilo_ask_is_enforced_as_a_denial_that_explains_itself():
     assert native_response("kilo-code", "PreToolUse", "warn", "Rule X", {}) == ("allow", {})
     with pytest.raises(ValueError, match="unsupported hook boundary"):
         native_response("kilo-code", "PostToolUse", "ask", "Rule X", {})
+
+
+@pytest.mark.parametrize("agent,expected", [
+    # Kilo Code registers failure and stop events; OpenCode registers neither and must not change.
+    ("kilo", [("PostToolUseFailure", "c1"), ("PostToolUseFailure", "c2"), ("PostToolUse", "c4"),
+              ("PreToolUse", "c3"), ("Stop", None)]),
+    ("opencode", [("PostToolUse", "c2"), ("PostToolUse", "c4"), ("PreToolUse", "c3")]),
+])
+def test_plugin_reports_tool_failures_and_stop_only_for_hosts_that_register_them(tmp_path, agent, expected):
+    node = shutil.which("node")
+    assert node, "Node.js is required to verify the plugin"
+    log = tmp_path / "events.log"
+    recorder = ("let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{const p=JSON.parse(d);"
+                "require('fs').appendFileSync(process.env.TEST_LOG,JSON.stringify({e:p.hook_event_name,"
+                "id:p.tool_use_id,err:p.error})+String.fromCharCode(10));process.stdout.write(process.env.TEST_REPLY||'')});")
+    config = {"host": agent, "timeout": 5, "invocations": {event: [node, "-e", recorder] for event in APP_EVENTS[agent]}}
+    (tmp_path / "openaidr.mjs").write_text(hook_opencode.render(config))
+    runner = tmp_path / "run.mjs"
+    runner.write_text('''
+import assert from "node:assert/strict";
+import { OpenAIDR } from "./openaidr.mjs";
+const hooks = await OpenAIDR({ directory: "/project" });
+const part = callID => ({ event: { type: "message.part.updated", properties: { part: {
+  type: "tool", sessionID: "s", callID, tool: "read", state: { status: "error", input: { filePath: "/x" }, error: "File not found" } } } } });
+const after = (callID, exit) => hooks["tool.execute.after"](
+  { sessionID: "s", callID, tool: "bash", args: { command: "x" } }, { output: "boom", metadata: { exit } });
+// A tool that threw is reported once, however often its part is updated.
+await hooks.event(part("c1"));
+await hooks.event(part("c1"));
+// A shell command that exits non-zero is a failure, and its error part is not reported again.
+await after("c2", 2);
+await hooks.event(part("c2"));
+await after("c4", 0);
+// A call our own denial blocked is not a failure.
+process.env.TEST_REPLY = '{"decision":"deny","reason":"Test denial"}';
+await assert.rejects(hooks["tool.execute.before"]({ sessionID: "s", callID: "c3", tool: "bash" }, { args: {} }), /Test denial/);
+process.env.TEST_REPLY = "";
+await hooks.event(part("c3"));
+await hooks.event({ event: { type: "session.idle", properties: { sessionID: "s" } } });
+''')
+    result = subprocess.run([node, str(runner)], text=True, capture_output=True, timeout=30,
+                            env={**os.environ, "TEST_LOG": str(log)})
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
+    records = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(r["e"], r.get("id")) for r in records] == expected
+    if agent == "kilo":
+        assert records[1]["err"].startswith("Exit code: 2")
