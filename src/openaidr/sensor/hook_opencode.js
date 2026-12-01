@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
 import { userInfo } from "node:os";
 
-// OpenCode 1.x loads the same server plugin for its desktop app and CLI.
+// OpenCode 1.x loads the same server plugin for its desktop app and CLI. Kilo Code, an
+// OpenCode fork, loads it in its CLI and VS Code extension; `host` names which one installed it.
 export const OpenAIDR = async ({ directory }) => {
+  const host = openaidr.host ?? "opencode";
   // Only messages observed before inference are live requests. Fork/import
   // events also replay completed steps with new IDs and must not add usage.
   const messages = new Map();
@@ -46,14 +48,14 @@ export const OpenAIDR = async ({ directory }) => {
     const attributes = data => Object.entries(data).filter(([,value]) =>
       typeof value === "number" || typeof value === "string" && value.length <= 4096)
       .map(([key,value]) => ({key,value:typeof value === "number" ? {doubleValue:value} : {stringValue:value}}));
-    const resource = {"service.name":"opencode", "process.cwd":directory};
+    const resource = {"service.name":host, "process.cwd":directory};
     try { resource["os.user"] = userInfo().username; } catch {}
     try {
       const response = await fetch(openaidr.telemetry.endpoint, {
         method:"POST", headers:{"Content-Type":"application/json"},
         signal:AbortSignal.timeout(1000), redirect:"error",
         body:JSON.stringify({resourceLogs:[{resource:{attributes:attributes(resource)},scopeLogs:[{
-          scope:{name:"openaidr.opencode"},logRecords:[{eventName:"opencode.api_request",
+          scope:{name:`openaidr.${host}`},logRecords:[{eventName:`${host}.api_request`,
             timeUnixNano:(BigInt(Date.now()) * 1000000n).toString(),attributes:attributes(values)}],
         }]}]}),
       });

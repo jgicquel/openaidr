@@ -34,10 +34,12 @@ PAYLOADS = {
     "opencode": {"session_id": "s", "cwd": "/project", "tool_name": "bash",
                  "tool_input": {"command": "echo café"}, "tool_use_id": "call-1"},
 }
+PAYLOADS["kilo"] = PAYLOADS["opencode"]
+PLUGIN_AGENTS = hooks.PLUGIN_AGENTS
 
 
 def installed_command(path, agent, event="PreToolUse"):
-    if agent == "opencode":
+    if agent in PLUGIN_AGENTS:
         return hook_opencode.read(path)["commands"][event]
     entries = hooks.groups(hooks.load_settings(path), event, agent)
     return next(handler["command"] for entry in entries for handler in entry["hooks"] if hooks.our_handler(handler))
@@ -45,12 +47,12 @@ def installed_command(path, agent, event="PreToolUse"):
 
 @pytest.mark.parametrize("agent", APP_EVENTS)
 def test_install_repair_remove_preserves_user_hooks(tmp_path, sensor_executable, agent):
-    path = tmp_path / ("openaidr.js" if agent == "opencode" else "hooks.json")
+    path = tmp_path / ("openaidr.js" if agent in PLUGIN_AGENTS else "hooks.json")
     other = {"type": "command", "command": "user-validator", "timeout": 20}
     original = ({"personal": {"PreToolUse": [{"hooks": [other]}]},
                  "openaidr": {"PreToolUse": [{"matcher": "Read", "hooks": [other]}]}}
                 if agent == "antigravity" else {"version": 1, "hooks": {"preToolUse": [other], "otherEvent": [other]}})
-    if agent != "opencode":
+    if agent not in PLUGIN_AGENTS:
         path.write_text(json.dumps(original))
     hooks.install(path, sensor_executable, agent)
     first = path.read_text()
@@ -61,7 +63,7 @@ def test_install_repair_remove_preserves_user_hooks(tmp_path, sensor_executable,
     assert path.read_text() == first
     hooks.uninstall(path, agent)
     assert not hooks.present(path, agent) and not hooks.installed(path, agent)
-    if agent == "opencode":
+    if agent in PLUGIN_AGENTS:
         assert not path.exists()
         path.write_text("// A personal plugin already uses this path\n")
         with pytest.raises(ValueError, match="unrelated plugin"):
@@ -82,7 +84,7 @@ def test_installed_launcher_uses_actual_listener(local_hook_sensor, tmp_path, ba
     monkeypatch.setattr(hooks, "native_socket", lambda _: str(server.socket_path) if transport == "socket" else None)
     executable = Path(sys.executable).with_name("openaidr.exe" if os.name == "nt" else "openaidr")
     assert executable.is_file()
-    path = tmp_path / ("openaidr.js" if agent == "opencode" else "hooks.json")
+    path = tmp_path / ("openaidr.js" if agent in PLUGIN_AGENTS else "hooks.json")
     hooks.install(path, str(executable), agent, config_path=config.path)
     backend = backend_hook(action="deny" if decision == "shadow" else decision,
                            mode="shadow" if decision == "shadow" else "enforce")
@@ -126,7 +128,7 @@ def test_observation_boundaries_cannot_restrict(tmp_path, backend_hook, agent):
     server = hooks.HookServer("127.0.0.1:0", tmp_path / "sock", lambda _: None, lambda: {}, {}, check=check)
     p = {**PAYLOADS[agent], "hook_event_name": "PostToolUse"}
     assert server.evaluate(p, PRODUCTS[agent], result_supported=True)["output"] == {}
-    if agent in ("copilot", "opencode", "hermes", "workbuddy"):
+    if agent in ("copilot", "opencode", "kilo", "hermes", "workbuddy"):
         p.update(hook_event_name="UserPromptSubmit", prompt="inspect files")
         assert server.evaluate(p, PRODUCTS[agent])["output"] == {}
 
@@ -156,6 +158,13 @@ def test_observation_boundaries_cannot_restrict(tmp_path, backend_hook, agent):
     ("opencode", "apply_patch", {"patchText": "*** Begin Patch\n*** Delete File: /old\n*** End Patch"}, "file.write", "/old"),
     ("antigravity", "read_url_content", {"Url": "https://example.test/a"}, "network", "https://example.test/a"),
     ("opencode", "webfetch", {"url": "https://example.test/a"}, "network", "https://example.test/a"),
+    ("kilo-code", "bash", {"command": "echo test", "workdir": "/project"}, "command", "echo test"),
+    ("kilo-code", "read", {"filePath": "/secret"}, "file.read", "/secret"),
+    ("kilo-code", "grep", {"pattern": "x", "path": "/secret"}, "file.read", "/secret"),
+    ("kilo-code", "write", {"filePath": "/new"}, "file.write", "/new"),
+    ("kilo-code", "edit", {"filePath": "/existing"}, "file.write", "/existing"),
+    ("kilo-code", "apply_patch", {"patchText": "*** Begin Patch\n*** Delete File: /old\n*** End Patch"}, "file.write", "/old"),
+    ("kilo-code", "webfetch", {"url": "https://example.test/a"}, "network", "https://example.test/a"),
 ])
 def test_native_tools_preserve_targets(product, name, args, kind, target):
     original = copy.deepcopy(args)
@@ -312,7 +321,7 @@ def test_app_activity_uses_native_fields_and_capture_controls(tmp_path, backend_
 
 def test_app_homes_detection_and_disabled_settings(tmp_path, monkeypatch, sensor_executable):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    for key in ("COPILOT_HOME", "OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"):
+    for key in ("COPILOT_HOME", "OPENCODE_CONFIG_DIR", "KILO_CONFIG_DIR", "XDG_CONFIG_HOME"):
         monkeypatch.delenv(key, raising=False)
     assert native_settings_path("copilot") == tmp_path / ".copilot/hooks/openaidr.json"
     assert native_settings_path("antigravity") == tmp_path / ".gemini/config/hooks.json"
@@ -320,6 +329,10 @@ def test_app_homes_detection_and_disabled_settings(tmp_path, monkeypatch, sensor
     assert native_settings_path("opencode") == tmp_path / "xdg/opencode/plugins/openaidr.js"
     monkeypatch.setenv("OPENCODE_CONFIG_DIR", str(tmp_path / "custom"))
     assert native_settings_path("opencode") == tmp_path / "custom/plugins/openaidr.js"
+    # Kilo Code loads the same plugin from its own directory, named "plugin".
+    assert native_settings_path("kilo") == tmp_path / "xdg/kilo/plugin/openaidr.js"
+    monkeypatch.setenv("KILO_CONFIG_DIR", str(tmp_path / "kilo-custom"))
+    assert native_settings_path("kilo") == tmp_path / "kilo-custom/plugin/openaidr.js"
     monkeypatch.setattr(shutil, "which", lambda _: None)
     monkeypatch.setattr(os, "access", lambda *_: False)
     monkeypatch.setattr(sys, "platform", "linux")
@@ -337,6 +350,10 @@ def test_app_homes_detection_and_disabled_settings(tmp_path, monkeypatch, sensor
     (tmp_path / ".gemini/antigravity-cli").mkdir()
     (tmp_path / ".vscode/extensions/github.copilot-chat-1").mkdir(parents=True)
     assert detect_apps()["antigravity"] and detect_apps()["copilot"]
+    # Kilo Code's VS Code extension ships its own CLI, so the extension alone proves the app.
+    assert not detect_apps()["kilo"]
+    (tmp_path / ".vscode/extensions/kilocode.kilo-code-7.8.32-win32-x64").mkdir(parents=True)
+    assert detect_apps()["kilo"]
     path = tmp_path / "antigravity.json"
     path.write_text(json.dumps({"openaidr": {"enabled": False}}))
     hooks.install(path, sensor_executable, "antigravity")
@@ -499,12 +516,13 @@ def test_copilot_timeout_override_and_disable_all_hooks(tmp_path, sensor_executa
     assert not hooks.installed(path, "copilot") and not hooks.current(None, "copilot", path)
 
 
-def test_opencode_plugin_executes_and_only_throws_for_valid_denial(tmp_path):
+@pytest.mark.parametrize("agent", PLUGIN_AGENTS)
+def test_opencode_plugin_executes_and_only_throws_for_valid_denial(tmp_path, agent):
     node = shutil.which("node")
     assert node, "Node.js is required to verify the OpenCode plugin"
     plugin = tmp_path / "openaidr.mjs"
     script = "process.stdin.resume(); process.stdin.on('end',()=>process.stdout.write(process.env.TEST_REPLY || ''));"
-    config = {"timeout": 3, "invocations": {event: [node, "-e", script] for event in APP_EVENTS["opencode"]}}
+    config = {"host": agent, "timeout": 3, "invocations": {event: [node, "-e", script] for event in APP_EVENTS[agent]}}
     plugin.write_text(hook_opencode.render(config))
     runner = tmp_path / "check.mjs"
     runner.write_text('''
@@ -533,3 +551,41 @@ await hooks.event({ event: { type: "session.created", properties: { info: { id: 
                              "await hooks['tool.execute.before']({sessionID:'s',tool:'bash'},{args:{}});"],
                             capture_output=True, timeout=3)
     assert result.returncode == 0 and result.stdout == b"" and result.stderr == b"", result
+
+
+def test_opencode_and_kilo_plugins_each_name_their_host(tmp_path, sensor_executable):
+    paths = {agent: tmp_path / agent / "openaidr.js" for agent in PLUGIN_AGENTS}
+    for agent, path in paths.items():
+        hooks.install(path, sensor_executable, agent)
+        config = hook_opencode.read(path)
+        assert config["host"] == agent == hook_opencode.host_of(path.read_text())
+        assert set(config["commands"]) == set(APP_EVENTS[agent])
+        parts, _ = hook_runtime.arguments(config["commands"]["PreToolUse"], windows=os.name == "nt")
+        assert parts[parts.index("--agent") + 1] == agent
+    assert paths["kilo"].read_text().startswith("// OpenAIDR Kilo hook plugin v1\n")
+    # A marker that disagrees with the configured host, or a configuration that is not an object, is not ours.
+    forged = tmp_path / "forged.js"
+    forged.write_text(paths["kilo"].read_text().replace("Kilo hook plugin", "OpenCode hook plugin", 1))
+    with pytest.raises(ValueError, match="plugin has changed"):
+        hook_opencode.read(forged)
+    forged.write_text(hook_opencode.MARKER + hook_opencode.PREFIX + "[];\n")
+    with pytest.raises(ValueError, match="plugin has changed"):
+        hook_opencode.read(forged)
+    # Removing one host's plugin leaves the other's in place.
+    hooks.uninstall(paths["kilo"], "kilo")
+    assert not paths["kilo"].exists() and hook_opencode.present(paths["opencode"])
+
+
+def test_kilo_ask_is_enforced_as_a_denial_that_explains_itself():
+    from openaidr.guardrail.hooks import KILO_ASK_NOTICE, native_response
+
+    assert native_response("kilo-code", "PreToolUse", "ask", "Rule X", {}) == (
+        "deny", {"decision": "deny", "reason": KILO_ASK_NOTICE + "Rule X"})
+    assert native_response("kilo-code", "PreToolUse", "deny", "Rule X", {}) == (
+        "deny", {"decision": "deny", "reason": "Rule X"})
+    # OpenCode keeps its existing response, and an uncontrolled boundary stays unsupported.
+    assert native_response("opencode", "PreToolUse", "ask", "Rule X", {}) == (
+        "deny", {"decision": "deny", "reason": "Rule X"})
+    assert native_response("kilo-code", "PreToolUse", "warn", "Rule X", {}) == ("allow", {})
+    with pytest.raises(ValueError, match="unsupported hook boundary"):
+        native_response("kilo-code", "PostToolUse", "ask", "Rule X", {})

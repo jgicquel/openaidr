@@ -24,6 +24,7 @@ PRODUCT_NAMES = {
     "cursor": "Cursor",
     "antigravity": "Antigravity",
     "opencode": "OpenCode",
+    "kilo-code": "Kilo Code",
     "hermes-agent": "Hermes Agent",
     "github-copilot": "GitHub Copilot",
     "copilot-cli": "GitHub Copilot CLI",
