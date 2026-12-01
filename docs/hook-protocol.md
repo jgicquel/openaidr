@@ -34,20 +34,21 @@ the personal rules file is in the
 The sensor names events as Claude Code and Codex do. Other agents' native
 names are translated on arrival.
 
-| Canonical | Decision | GitHub Copilot | Cursor | Antigravity | OpenCode | Hermes Agent |
-| --- | --- | --- | --- | --- | --- | --- |
-| `PreToolUse` | yes | `preToolUse` | `preToolUse` | `PreToolUse` | `tool.execute.before` | `pre_tool_call` |
-| `PostToolUse` | yes | `postToolUse` | `postToolUse` | `PostToolUse` | `tool.execute.after` | `post_tool_call` |
-| `PostToolUseFailure` | yes | `postToolUseFailure` | `postToolUseFailure` | `PostToolUse` with `error` | none | `post_tool_call` with error status |
-| `UserPromptSubmit` | yes | `userPromptSubmitted` | `beforeSubmitPrompt` | none | `chat.message` | `pre_llm_call` |
-| `SessionStart` | no | `sessionStart` | `sessionStart` | `SessionStart` | `session.created` | `on_session_start` |
-| `SessionEnd` | no | `sessionEnd` | `sessionEnd` | none | none | `on_session_finalize` |
-| `Stop` | no | `agentStop` | `afterAgentResponse` | `Stop` | none | `post_llm_call` |
+| Canonical | Decision | GitHub Copilot | Cursor | Antigravity | OpenCode | Kilo Code | Hermes Agent |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `PreToolUse` | yes | `preToolUse` | `preToolUse` | `PreToolUse` | `tool.execute.before` | `tool.execute.before` | `pre_tool_call` |
+| `PostToolUse` | yes | `postToolUse` | `postToolUse` | `PostToolUse` | `tool.execute.after` | `tool.execute.after` | `post_tool_call` |
+| `PostToolUseFailure` | yes | `postToolUseFailure` | `postToolUseFailure` | `PostToolUse` with `error` | none | errored `message.part.updated`, or `tool.execute.after` with a non-zero shell exit | `post_tool_call` with error status |
+| `UserPromptSubmit` | yes | `userPromptSubmitted` | `beforeSubmitPrompt` | none | `chat.message` | `chat.message` | `pre_llm_call` |
+| `SessionStart` | no | `sessionStart` | `sessionStart` | `SessionStart` | `session.created` | `session.created` | `on_session_start` |
+| `SessionEnd` | no | `sessionEnd` | `sessionEnd` | none | none | none | `on_session_finalize` |
+| `Stop` | no | `agentStop` | `afterAgentResponse` | `Stop` | none | `session.idle` | `post_llm_call` |
 
-WorkBuddy uses the canonical names. Decision events can change what the agent
-does; the others only record activity. Setup registers either the generic or
-the tool-specific native hook for an event, never both, so one call is not
-evaluated twice.
+WorkBuddy uses the canonical names. Kilo Code, in its CLI and its VS Code
+extension, loads the same plugin as OpenCode. Decision events can change what
+the agent does; the others only record activity. Setup registers either the
+generic or the tool-specific native hook for an event, never both, so one call
+is not evaluated twice.
 
 ## Canonical payload fields
 
@@ -81,7 +82,7 @@ and `error` on a tool result; Hermes `extra.tool_call_id`, `extra.model`,
 The client posts to `http://<listen>/v1/hooks/<route>` on the loopback
 listener from `sensor.yaml`, port 8377 by default. Routes are `claude-code`,
 `codex`, `github-copilot`, `cursor`, `antigravity`, `opencode`,
-`hermes-agent`, and `workbuddy`.
+`kilo-code`, `hermes-agent`, and `workbuddy`.
 
 Query parameters:
 
@@ -179,6 +180,7 @@ is `allow`. Personal connections produce the same reply shape on the device.
 | Cursor | `UserPromptSubmit` | `continue: false` | `continue: false` | recorded only |
 | Antigravity | `PreToolUse` | `decision: deny` | `decision: force_ask` | recorded only |
 | OpenCode | `PreToolUse` | plugin throws the denial | denied | recorded only |
+| Kilo Code | `PreToolUse` | plugin throws the denial | denied, with a reason saying approval cannot be requested | recorded only |
 | Hermes Agent | `PreToolUse` | `action: block` | `action: approve` (native approval) | recorded only |
 | WorkBuddy | `PreToolUse` | `hookSpecificOutput.permissionDecision: deny` | `ask` | recorded only |
 

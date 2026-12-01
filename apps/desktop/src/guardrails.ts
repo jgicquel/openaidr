@@ -1,10 +1,10 @@
 import { agentIcon } from '../../../packages/ui/agent-icons/index.js';
 import { initCheckReview } from './guardrail-review';
 
-export type Agent = 'codex' | 'claude' | 'hermes' | 'copilot' | 'cursor' | 'antigravity' | 'opencode' | 'workbuddy';
-export const AGENT_NAMES: Record<Agent, string> = {codex:'Codex', claude:'Claude Code', hermes:'Hermes Agent', copilot:'GitHub Copilot', cursor:'Cursor', antigravity:'Antigravity', opencode:'OpenCode', workbuddy:'WorkBuddy'};
+export type Agent = 'codex' | 'claude' | 'hermes' | 'copilot' | 'cursor' | 'antigravity' | 'opencode' | 'kilo' | 'workbuddy';
+export const AGENT_NAMES: Record<Agent, string> = {codex:'Codex', claude:'Claude Code', hermes:'Hermes Agent', copilot:'GitHub Copilot', cursor:'Cursor', antigravity:'Antigravity', opencode:'OpenCode', kilo:'Kilo Code', workbuddy:'WorkBuddy'};
 export const AGENTS = Object.keys(AGENT_NAMES) as Agent[];
-const products: Record<Agent, string> = {codex:'codex-cli', claude:'claude-code', hermes:'hermes-agent', copilot:'github-copilot', cursor:'cursor', antigravity:'antigravity', opencode:'opencode', workbuddy:'workbuddy'};
+const products: Record<Agent, string> = {codex:'codex-cli', claude:'claude-code', hermes:'hermes-agent', copilot:'github-copilot', cursor:'cursor', antigravity:'antigravity', opencode:'opencode', kilo:'kilo-code', workbuddy:'workbuddy'};
 export type HookState = {available?:boolean; installed?:boolean; partial?:boolean; trusted?:boolean; current?:boolean; opted_out?:boolean; disabled?:boolean; approval_pending?:boolean; config_path?:string; config_exists?:boolean; control_events?:string[]; name?:string; profiles?:HookState[]};
 type Status = {connection_mode?:'free'|'api_key'|'organization'; sensor_id?:string; server_url?:string; enrolled?:boolean; disabled?:boolean; desktop_removal?:unknown; hooks?:Partial<Record<Agent, HookState>>};
 export function agentEntries(hooks:Status['hooks']) {

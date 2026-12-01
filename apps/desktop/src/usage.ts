@@ -26,7 +26,7 @@ const percent = new Intl.NumberFormat('en-US', {style:'percent', maximumFraction
 const dollars = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
 const costTransition = 250;
 const effortLabels:Record<string,string> = {none:'None',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max',ultra:'Ultra',auto:'Auto',unknown:'Unknown'};
-const appLabels:Record<string,string> = {codex:'Codex',claude_code:'Claude Code',gemini:'Gemini CLI',cowork:'Claude Cowork',copilot:'GitHub Copilot',cursor:'Cursor',hermes:'Hermes Agent',opencode:'OpenCode',workbuddy:'WorkBuddy',unknown:'Unattributed'};
+const appLabels:Record<string,string> = {codex:'Codex',claude_code:'Claude Code',gemini:'Gemini CLI',cowork:'Claude Cowork',copilot:'GitHub Copilot',cursor:'Cursor',hermes:'Hermes Agent',opencode:'OpenCode',kilo:'Kilo Code',workbuddy:'WorkBuddy',unknown:'Unattributed'};
 const effortName = (name:string) => effortLabels[name] ?? 'Unknown';
 const modelName = (name:string) => name.replace(/jev/gi, 'Guardrail');
 const money = (value:number|null) => value === null ? 'N/A' : dollars.format(value);
