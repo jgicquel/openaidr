@@ -73,6 +73,7 @@ PACKAGE_PRODUCTS = {
         "@openai/codex": "codex",
         "@google/gemini-cli": "gemini-cli",
         "@github/copilot": "copilot-cli",
+        "@kilocode/cli": "kilo-code",
     },
     "pypi": {"aider-chat": "aider", "hermes-agent": "hermes-agent"},
 }
