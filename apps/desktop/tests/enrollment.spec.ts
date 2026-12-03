@@ -3063,6 +3063,8 @@ test('usage tool icons follow current detection rather than connection settings 
     {name:'Codex only',fields:{telemetry:{...telemetry,claude_available:false}},names:['Codex']},
     {name:'Claude Code only',fields:{telemetry:{...telemetry,codex_available:false}},names:['Claude Code']},
     {name:'Hermes only',fields:{telemetry:{...telemetry,codex_available:false,claude_available:false},hooks:{hermes:{available:true,installed:true,current:true}}},names:['Hermes Agent']},
+    {name:'Kilo Code only',fields:{telemetry:{...telemetry,codex_available:false,claude_available:false},hooks:{kilo:{available:true,installed:true,current:true}}},names:['Kilo Code']},
+    {name:'Kilo Code connection flags without detection',fields:{hooks:{kilo:{installed:true,current:true}}},names:['Codex','Claude Code']},
     {name:'Hermes without telemetry status',fields:{telemetry:undefined,hooks:{hermes:{available:true,installed:true,current:true}}},names:['Hermes Agent']},
     {name:'Hermes awaiting native approval',fields:{hooks:{hermes:{available:true,installed:true,current:false,approval_pending:true}}},names:['Codex','Claude Code','Hermes Agent']},
     {name:'Hermes connection flags without detection',fields:{hooks:{hermes:{installed:true,current:true}}},names:['Codex','Claude Code']},
