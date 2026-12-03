@@ -3989,3 +3989,23 @@ def test_windows_explicit_start_migrates_legacy_registration(tmp_path, monkeypat
     monkeypatch.setattr(windows_task, "start", lambda **_: calls.append(("start",)))
     service.windows_manage(action, cfg)
     assert calls == [("register", str(tmp_path / "openaidr.exe"), cfg.path), ("start",)]
+
+
+@pytest.mark.parametrize("failure,expected", [
+    (httpx.HTTPStatusError("denied", request=httpx.Request("GET", "http://x"), response=httpx.Response(401)),
+     "answered HTTP 401"),
+    (httpx.ConnectError("refused"), "not reachable at"),
+])
+def test_status_tells_a_listener_that_refuses_this_configuration_from_one_that_is_down(
+        tmp_path, monkeypatch, capsys, failure, expected):
+    cfg = config(tmp_path)
+    cfg.save()
+
+    def unanswered(*_args, **_kwargs):
+        raise failure
+
+    monkeypatch.setattr(hooks, "local_request", unanswered)
+    monkeypatch.setattr(service, "manage", lambda *_: "running")
+    assert cli.main(["status", "--config", str(cfg.path)]) == 0
+    assert expected in capsys.readouterr().out
+
