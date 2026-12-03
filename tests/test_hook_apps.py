@@ -614,7 +614,7 @@ def test_kilo_ask_is_enforced_as_a_denial_that_explains_itself():
         "deny", {"decision": "deny", "reason": "Rule X"})
     assert native_response("kilo-code", "PreToolUse", "warn", "Rule X", {}) == ("allow", {})
     with pytest.raises(ValueError, match="unsupported hook boundary"):
-        native_response("kilo-code", "PostToolUse", "ask", "Rule X", {})
+        native_response("kilo-code", "UserPromptSubmit", "ask", "Rule X", {})
 
 
 @pytest.mark.parametrize("agent,expected", [
@@ -662,3 +662,121 @@ await hooks.event({ event: { type: "session.idle", properties: { sessionID: "s" 
     assert [(r["e"], r.get("id")) for r in records] == expected
     if agent == "kilo":
         assert records[1]["err"].startswith("Exit code: 2")
+
+
+def test_kilo_command_results_are_enforced_only_for_bash_and_explain_themselves():
+    from openaidr.core.hook_protocol import controls
+    from openaidr.guardrail.hooks import KILO_RESULT_ASK_NOTICE, native_response
+
+    assert controls("kilo-code", "PostToolUse") and not controls("kilo-code", "UserPromptSubmit")
+    # OpenCode registers the same plugin event but nothing verifies it can replace an output.
+    assert not controls("opencode", "PostToolUse")
+    result = {"tool_name": "bash", "tool_response": "token=abc"}
+    assert native_response("kilo-code", "PostToolUse", "deny", "Secret in output", result) == (
+        "deny", {"decision": "deny", "reason": "Secret in output"})
+    action, output = native_response("kilo-code", "PostToolUse", "ask", "Secret in output", result)
+    assert action == "deny" and output["reason"] == KILO_RESULT_ASK_NOTICE + "Secret in output"
+    assert native_response("kilo-code", "PostToolUse", "warn", "Secret in output", result) == ("allow", {})
+    with pytest.raises(ValueError, match="unsupported tool result schema"):
+        native_response("kilo-code", "PostToolUse", "deny", "Secret", {"tool_name": "read"})
+    with pytest.raises(ValueError, match="unsupported hook boundary"):
+        native_response("opencode", "PostToolUse", "deny", "Secret", result)
+
+
+def test_kilo_result_capability_reads_the_running_kilo_version_and_executes_nothing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    def kilo(name, environment, parent=None):
+        return SimpleNamespace(exe=lambda: str(tmp_path / name), environ=lambda: environment, parent=lambda: parent)
+
+    def under(parent):
+        monkeypatch.setattr(hooks.psutil, "Process", lambda *_: SimpleNamespace(parent=lambda: parent))
+
+    def ran(*args, **kwargs):
+        raise AssertionError("Kilo must not be executed to learn its version")
+
+    monkeypatch.setattr(hooks.subprocess, "run", ran)
+    for version, expected in (("7.8.32", True), ("7.9.0", True), ("8.0.0", True), ("7.8.31", False), ("6.9.99", False),
+                              ("7.8", False), ("7.8.32-beta", False), ("", False)):
+        under(kilo("kilo.exe", {"KILOCODE_VERSION": version}))
+        assert hooks.kilo_result_capable(1234) is expected, version
+    under(kilo("kilo", {}))
+    assert hooks.kilo_result_capable() is False
+    # A Kilo found further up the process tree counts; another program does not.
+    shell = SimpleNamespace(exe=lambda: str(tmp_path / "cmd.exe"), environ=lambda: {}, parent=lambda: kilo("kilo.exe", {"KILOCODE_VERSION": "7.8.32"}))
+    under(shell)
+    assert hooks.kilo_result_capable(1)
+    under(SimpleNamespace(exe=lambda: str(tmp_path / "node.exe"), environ=lambda: {"KILOCODE_VERSION": "7.8.32"}, parent=lambda: None))
+    assert hooks.kilo_result_capable(1) is False
+    # A process this account cannot inspect is never trusted.
+    def denied():
+        raise hooks.psutil.AccessDenied()
+
+    under(SimpleNamespace(exe=lambda: str(tmp_path / "kilo.exe"), environ=denied, parent=lambda: None))
+    assert hooks.kilo_result_capable(1) is False
+    under(kilo("kilo.exe", {"KILOCODE_VERSION": "7.8.32"}))
+    assert hooks.result_capable(None, "kilo", pid=1) is True
+
+
+def test_kilo_command_output_is_replaced_by_the_denial_when_a_capable_kilo_runs_the_hook(tmp_path, backend_hook):
+    from openaidr.sensor.config import Config
+    from openaidr.sensor.runtime import Sensor
+
+    sensor = Sensor(Config(tmp_path / "sensor.yaml", data_dir=str(tmp_path / "data"),
+                           server_url="http://127.0.0.1:9", sensor_id=str(uuid.uuid4()), sensor_token="test"))
+    try:
+        sensor.hooks.check = check = backend_hook(action="deny")
+        sensor.capture.update({key: True for key in ("prompt_text", "response_text", "tool_input", "tool_output")})
+        after = {**PAYLOADS["kilo"], "hook_event_name": "PostToolUse", "tool_response": "token=abc"}
+        capable = sensor.hooks.evaluate(after, PRODUCTS["kilo"], result_supported=True)
+        assert capable["output"] == {"decision": "deny", "reason": "Test policy reason"}
+        assert check.requests[-1]["availability"] == "available"
+        # Without evidence of a capable Kilo the decision is only recorded and the output is untouched.
+        assert sensor.hooks.evaluate(after, PRODUCTS["kilo"], result_supported=False)["output"] == {}
+        assert check.requests[-1]["availability"] == "unsupported_boundary"
+        # Only shell output is replaced.
+        other = {**after, "tool_name": "read", "tool_input": {"filePath": "/project/a.txt"}}
+        assert sensor.hooks.evaluate(other, PRODUCTS["kilo"], result_supported=True)["output"] == {}
+        assert check.requests[-1]["availability"] == "unsupported_boundary"
+    finally:
+        sensor.client.close()
+        sensor.hook_clients.close()
+        sensor.telemetry.close()
+        sensor.spool.close()
+
+
+def test_plugin_replaces_a_command_output_only_when_the_sensor_answers_with_a_denial(tmp_path):
+    node = shutil.which("node")
+    assert node, "Node.js is required to verify the plugin"
+    recorder = ("let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{"
+                "process.stdout.write(process.env.TEST_REPLY||'')});")
+    config = {"host": "kilo", "timeout": 5, "invocations": {event: [node, "-e", recorder] for event in APP_EVENTS["kilo"]}}
+    (tmp_path / "openaidr.mjs").write_text(hook_opencode.render(config))
+    runner = tmp_path / "run.mjs"
+    runner.write_text('''
+import assert from "node:assert/strict";
+import { OpenAIDR } from "./openaidr.mjs";
+const hooks = await OpenAIDR({ directory: "/project" });
+const run = async output => {
+  await hooks["tool.execute.after"]({ sessionID: "s", callID: "c1", tool: "bash", args: { command: "x" } }, output);
+  return output.output;
+};
+assert.equal(await run({ output: "token=abc", metadata: { exit: 0 } }), "token=abc");
+process.env.TEST_REPLY = '{"decision":"allow"}';
+assert.equal(await run({ output: "token=abc", metadata: { exit: 0 } }), "token=abc");
+process.env.TEST_REPLY = '{"decision":"deny"}';
+assert.equal(await run({ output: "token=abc", metadata: { exit: 0 } }), "token=abc");
+process.env.TEST_REPLY = '{"decision":"deny","reason":"Withheld by policy"}';
+assert.equal(await run({ output: "token=abc", metadata: { exit: 0 } }), "Withheld by policy");
+process.env.TEST_REPLY = '{"decision":"deny","reason":""}';
+assert.equal(await run({ output: "token=abc", metadata: { exit: 0 } }), "Output withheld by OpenAIDR policy");
+process.env.TEST_REPLY = '{"decision":"deny","reason":"Withheld by policy"}';
+// A failed command is a failure event, never a result to replace.
+assert.equal(await run({ output: "token=abc", metadata: { exit: 3 } }), "token=abc");
+const odd = { metadata: { exit: 0 } };
+await run(odd);
+assert.equal("output" in odd, false);
+''')
+    result = subprocess.run([node, str(runner)], text=True, capture_output=True, timeout=30, env=os.environ.copy())
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
+

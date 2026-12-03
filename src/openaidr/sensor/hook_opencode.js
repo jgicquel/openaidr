@@ -133,10 +133,14 @@ export const OpenAIDR = async ({ directory }) => {
         });
         return;
       }
-      await check("PostToolUse", {
+      const reply = await check("PostToolUse", {
         session_id: input?.sessionID, tool_use_id: input?.callID,
         tool_name: input?.tool, tool_input: input?.args, tool_response: output?.output,
       });
+      // Only a host whose capability the sensor verified is ever answered with a denial here.
+      if (reply.decision === "deny" && typeof reply.reason === "string" && typeof output?.output === "string") {
+        output.output = reply.reason || "Output withheld by OpenAIDR policy";
+      }
     },
     "chat.message": async (input, output) => {
       if (!Array.isArray(output?.parts)) return;

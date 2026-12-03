@@ -163,7 +163,7 @@ export function initGuardrails(request:Request, configure:Request, visible:() =>
     el('agent-path').textContent = state?.config_path || 'Configuration path unavailable';
     el('agent-checks').replaceChildren(...(state?.control_events ?? []).map(event => {
       const chip = document.createElement('span');
-      chip.textContent = ({UserPromptSubmit:'User prompts', PreToolUse:'Tool calls', PostToolUse:agent === 'claude' ? 'Bash results' : 'Tool results'} as Record<string,string>)[event] || event;
+      chip.textContent = ({UserPromptSubmit:'User prompts', PreToolUse:'Tool calls', PostToolUse:agent === 'claude' || agent === 'kilo' ? 'Bash results' : 'Tool results'} as Record<string,string>)[event] || event;
       if (event === 'PostToolUse') chip.title = 'Requires a compatible agent version and enabled content capture.';
       return chip;
     }));

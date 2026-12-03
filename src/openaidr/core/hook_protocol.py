@@ -51,7 +51,10 @@ def controls(product, event):
     """Result replacement for existing agents also needs executable evidence."""
     if product not in APP_PRODUCTS:
         return True
-    return event == "PreToolUse" or (product == "cursor" and event == "UserPromptSubmit")
+    # Kilo Code's plugin can also replace a shell command's output. That needs evidence of a capable
+    # Kilo, which the sensor checks per call (hooks.kilo_result_capable).
+    return (event == "PreToolUse" or (product == "cursor" and event == "UserPromptSubmit")
+            or (product == "kilo-code" and event == "PostToolUse"))
 
 
 def normalize(product, payload):

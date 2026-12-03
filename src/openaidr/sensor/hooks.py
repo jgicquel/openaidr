@@ -1363,8 +1363,35 @@ def record_result_capability(config_path, agent):
         return
 
 
+# Kilo Code announces its own version in its environment. 7.8.32 is the first one verified to hand a
+# plugin-replaced tool output to the model.
+KILO_MIN_RESULT_VERSION = (7, 8, 32)
+
+
+def kilo_result_capable(pid=None):
+    """True when the hook runs under a Kilo process whose own environment reports a capable version.
+
+    Nothing is executed and the plugin's claims are not trusted: the version is read from the running
+    Kilo process, which only a process of the same user (or a privileged one) can inspect.
+    """
+    try:
+        current = psutil.Process(pid) if pid is not None else psutil.Process()
+        for _ in range(12):
+            current = current.parent()
+            if current is None:
+                break
+            if Path(current.exe()).stem.lower() == "kilo":
+                match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current.environ().get("KILOCODE_VERSION", ""))
+                return bool(match) and tuple(map(int, match.groups())) >= KILO_MIN_RESULT_VERSION
+    except (OSError, ValueError, psutil.Error):
+        pass
+    return False
+
+
 def result_capable(config, agent, *, pid=None):
     """Bind result replacement to the probed native executable, including upgrades."""
+    if agent == "kilo":
+        return kilo_result_capable(pid)
     try:
         path = Path(config["data_dir"]) / (agent + "-hook-capability.json")
         with path.open() as stream:

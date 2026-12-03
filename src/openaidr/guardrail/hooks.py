@@ -10,6 +10,8 @@ PRECEDENCE = {"deny": 0, "ask": 1, "warn": 2, "allow": 3}
 # person is told why.
 KILO_ASK_NOTICE = ("OpenAIDR requires approval for this action, but Kilo Code cannot request it "
                    "from a plugin, so the action is blocked. ")
+KILO_RESULT_ASK_NOTICE = ("OpenAIDR requires approval to show this command output, but Kilo Code cannot "
+                          "request it from a plugin, so the output is withheld. ")
 
 
 def native_response(product, event, action, reason, payload):
@@ -38,6 +40,13 @@ def native_response(product, event, action, reason, payload):
         if product == "cursor":
             return "deny", ({"permission": "deny", "user_message": reason, "agent_message": reason}
                             if event == "PreToolUse" else {"continue": False, "user_message": reason})
+        if product == "kilo-code" and event == "PostToolUse":
+            # As for Claude Code's Bash results, only a shell command's output is replaced.
+            if payload.get("tool_name") != "bash":
+                raise ValueError("unsupported tool result schema")
+            if action == "ask":
+                reason = KILO_RESULT_ASK_NOTICE + reason
+            return "deny", {"decision": "deny", "reason": reason}
         if product == "kilo-code" and action == "ask":
             reason = KILO_ASK_NOTICE + reason
         # The OpenCode and Kilo Code plugin bridge throws only this validated backend denial.

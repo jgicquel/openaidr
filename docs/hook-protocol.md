@@ -181,13 +181,20 @@ is `allow`. Personal connections produce the same reply shape on the device.
 | Antigravity | `PreToolUse` | `decision: deny` | `decision: force_ask` | recorded only |
 | OpenCode | `PreToolUse` | plugin throws the denial | denied | recorded only |
 | Kilo Code | `PreToolUse` | plugin throws the denial | denied, with a reason saying approval cannot be requested | recorded only |
+| Kilo Code | `PostToolUse` (shell) | plugin replaces the command output with the reason | same as deny, with a reason saying the output is withheld | recorded only |
 | Hermes Agent | `PreToolUse` | `action: block` | `action: approve` (native approval) | recorded only |
 | WorkBuddy | `PreToolUse` | `hookSpecificOutput.permissionDecision: deny` | `ask` | recorded only |
 
 Agents other than Claude Code and Codex control only `PreToolUse`, and Cursor
-also `UserPromptSubmit`. At other boundaries the decision is recorded and the
-action continues. A warn decision has no portable native form outside Claude
-Code and Codex, so it is recorded without claiming delivery.
+also `UserPromptSubmit`. Kilo Code also controls the output of its shell
+command tool, `bash`, but only when the sensor finds a Kilo of version 7.8.32 or
+later above the hook process (it reads the version the running Kilo reports in
+its own environment and executes nothing). Only the text sent to the model is
+replaced: Kilo's own on-screen copy of the output is not, and a command that
+exits with an error is a failure event, recorded and never replaced. At other
+boundaries, or without that evidence, the decision is recorded and the action
+continues. A warn decision has no portable native form outside Claude Code and
+Codex, so it is recorded without claiming delivery.
 
 ## Failure behavior
 
