@@ -780,3 +780,10 @@ assert.equal("output" in odd, false);
     result = subprocess.run([node, str(runner)], text=True, capture_output=True, timeout=30, env=os.environ.copy())
     assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
 
+
+def test_kilo_sessions_are_keyed_by_the_service_name_its_plugin_reports():
+    from openaidr.server import agent_cost_usage, agent_projects
+
+    # The plugin reports service.name "kilo" (the host), and usage events are dropped unless it matches.
+    assert agent_projects.session_keys("sensor-1", "kilo-code", "ses_1") == [
+        agent_cost_usage.key(("sensor-1", "kilo", "ses_1"))]
