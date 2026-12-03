@@ -29,6 +29,7 @@ NAMES = (
     "cursor",
     "github copilot",
     "gpt4all",
+    "kilo code",
     "lm studio",
     "ollama",
     "perplexity",
