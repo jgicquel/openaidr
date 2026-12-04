@@ -37,7 +37,9 @@ PRODUCT_NAMES = {
     "windsurf": "Windsurf",
     "workbuddy": "WorkBuddy",
 }
-EVENT_PRODUCTS = {product: product for product in PRODUCTS if product != "unknown"}
+# "kilo-code" is also listed here because the vendored openaidr-common wheel predates it. Drop it once
+# the wheel is re-pinned from a source that carries the product.
+EVENT_PRODUCTS = {product: product for product in (*PRODUCTS, "kilo-code") if product != "unknown"}
 EVENT_PRODUCTS["codex_cli_rs"] = "codex-cli"
 EVENT_PRODUCTS = {alias: "codex" if product == "codex-cli" else product
                   for alias, product in EVENT_PRODUCTS.items()}
