@@ -1373,20 +1373,29 @@ KILO_MIN_RESULT_VERSION = (7, 8, 32)
 
 
 def kilo_result_capable(pid=None):
-    """True when the hook runs under a Kilo process whose own environment reports a capable version.
+    """True when the hook runs under a Kilo process and the version Kilo reports is a capable one.
 
-    Nothing is executed and the plugin's claims are not trusted: the version is read from the running
-    Kilo process, which only a process of the same user (or a privileged one) can inspect.
+    Nothing is executed. Kilo sets KILOCODE_VERSION after it starts: Windows shows that in the Kilo
+    process, while on Linux and macOS only the processes it starts afterwards, such as the hook,
+    inherit it. Both are read, the Kilo process first, and only a process of the same user (or a
+    privileged one) can be inspected.
     """
     try:
-        current = psutil.Process(pid) if pid is not None else psutil.Process()
+        hook = current = psutil.Process(pid) if pid is not None else psutil.Process()
         for _ in range(12):
             current = current.parent()
             if current is None:
                 break
-            if Path(current.exe()).stem.lower() == "kilo":
-                match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", current.environ().get("KILOCODE_VERSION", ""))
-                return bool(match) and tuple(map(int, match.groups())) >= KILO_MIN_RESULT_VERSION
+            # npm's launcher starts a cached binary named ".kilo"; the extension and Windows use "kilo".
+            if Path(current.exe()).stem.lower().lstrip(".") == "kilo":
+                for process in (current, hook):
+                    try:
+                        match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", process.environ().get("KILOCODE_VERSION", ""))
+                    except (OSError, psutil.Error):
+                        continue
+                    if match:
+                        return tuple(map(int, match.groups())) >= KILO_MIN_RESULT_VERSION
+                return False
     except (OSError, ValueError, psutil.Error):
         pass
     return False

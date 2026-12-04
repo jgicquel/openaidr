@@ -698,8 +698,9 @@ def test_kilo_result_capability_reads_the_running_kilo_version_and_executes_noth
     def kilo(name, environment, parent=None):
         return SimpleNamespace(exe=lambda: str(tmp_path / name), environ=lambda: environment, parent=lambda: parent)
 
-    def under(parent):
-        monkeypatch.setattr(hooks.psutil, "Process", lambda *_: SimpleNamespace(parent=lambda: parent))
+    def under(parent, inherited=None):
+        monkeypatch.setattr(hooks.psutil, "Process", lambda *_: SimpleNamespace(
+            parent=lambda: parent, environ=lambda: inherited or {}))
 
     def ran(*args, **kwargs):
         raise AssertionError("Kilo must not be executed to learn its version")
@@ -711,6 +712,22 @@ def test_kilo_result_capability_reads_the_running_kilo_version_and_executes_noth
         assert hooks.kilo_result_capable(1234) is expected, version
     under(kilo("kilo", {}))
     assert hooks.kilo_result_capable() is False
+    # npm's launcher runs a cached binary named ".kilo". On Linux and macOS its own environment lacks the
+    # version, which only the processes it starts later inherit.
+    under(kilo(".kilo", {}), {"KILOCODE_VERSION": "7.8.40"})
+    assert hooks.kilo_result_capable(1) is True
+    under(kilo(".kilo", {}), {"KILOCODE_VERSION": "7.8.31"})
+    assert hooks.kilo_result_capable(1) is False
+    under(kilo(".kilo", {}), {"KILOCODE_VERSION": "later"})
+    assert hooks.kilo_result_capable(1) is False
+    under(kilo(".kilo", {}), {})
+    assert hooks.kilo_result_capable(1) is False
+    # The version a Kilo process reports about itself is read before what the hook inherited.
+    under(kilo("kilo", {"KILOCODE_VERSION": "7.8.31"}), {"KILOCODE_VERSION": "9.0.0"})
+    assert hooks.kilo_result_capable(1) is False
+    # Without a Kilo above the hook, an inherited version proves nothing.
+    under(SimpleNamespace(exe=lambda: str(tmp_path / "node.exe"), environ=lambda: {}, parent=lambda: None), {"KILOCODE_VERSION": "7.8.40"})
+    assert hooks.kilo_result_capable(1) is False
     # A Kilo found further up the process tree counts; another program does not.
     shell = SimpleNamespace(exe=lambda: str(tmp_path / "cmd.exe"), environ=lambda: {}, parent=lambda: kilo("kilo.exe", {"KILOCODE_VERSION": "7.8.32"}))
     under(shell)
