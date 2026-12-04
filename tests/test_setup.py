@@ -261,6 +261,29 @@ class Configuration(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(path.read_text(), before)
 
+    def test_configure_writes_the_file_where_the_platform_has_no_fchmod(self):
+        # Windows has no os.fchmod; configure must still write a complete file there.
+        saved = getattr(os, "fchmod", None)
+        if saved:
+            delattr(os, "fchmod")
+            self.addCleanup(setattr, os, "fchmod", saved)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in ("scripts/local_stack.py", "src/openaidr/build_info.py"):
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / relative).read_bytes())
+            stack = runpy.run_path(str(root / "scripts/local_stack.py"))
+            stack["ROOT"] = root
+            environment = {"OPENAIDR_BUILD_COMMIT": INFO["source_commit"],
+                           "OPENAIDR_COMMIT_TIMESTAMP": str(INFO["source_timestamp"]),
+                           "LOCALAPPDATA": directory, "XDG_CONFIG_HOME": directory}
+            with patch.dict(os.environ, environment), patch("pathlib.Path.home", return_value=root),                  patch.object(sys, "argv", ["local_stack.py", "configure"]):
+                stack["main"]()
+            configured = (root / ".env").read_text()
+            self.assertIn("POSTGRES_PASSWORD=", configured)
+            self.assertIn("OPENAIDR_BUILD_COMMIT=" + INFO["source_commit"], configured)
+
     def test_port_selection_skips_an_existing_listener(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
