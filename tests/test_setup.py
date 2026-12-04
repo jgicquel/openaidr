@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import plistlib
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -283,6 +284,15 @@ class Configuration(unittest.TestCase):
             configured = (root / ".env").read_text()
             self.assertIn("POSTGRES_PASSWORD=", configured)
             self.assertIn("OPENAIDR_BUILD_COMMIT=" + INFO["source_commit"], configured)
+
+    def test_scripts_that_linux_runs_stay_lf_on_every_checkout(self):
+        # A CRLF checkout (core.autocrlf on Windows) breaks the shebang line: env asks for python3 plus a CR.
+        if not (ROOT / ".git").exists() or not shutil.which("git"):
+            self.skipTest("needs a Git checkout")
+        for script in ("scripts/local_bootstrap.py", "setup.sh", "scripts/test_linux_install.sh"):
+            result = subprocess.run(["git", "check-attr", "eol", "--", script], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.stdout.strip(), script + ": eol: lf", result.stderr)
 
     def test_port_selection_skips_an_existing_listener(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
