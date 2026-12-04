@@ -218,8 +218,12 @@ def settings_paths(config=None):
             "codex_config": codex_config_path(config)}
 
 
-def detect_apps(config=None):
-    """Find local apps without mistaking a Gemini config directory for Antigravity."""
+def detect_apps(config=None, *, installed_only=False):
+    """Find local apps without mistaking a Gemini config directory for Antigravity.
+
+    A leftover agent directory counts as presence for hook setup. ``installed_only`` ignores it and
+    requires a binary or an editor extension, for callers that report an installation.
+    """
     from .integrations import BINARY_DIRECTORIES
 
     result = {}
@@ -232,7 +236,7 @@ def detect_apps(config=None):
             directories.append(local / ("cursor-agent" if agent == "cursor" else "agy/bin"))
         names = {"cursor": ("cursor", "cursor-agent"), "antigravity": ("agy", "antigravity"),
                  "kilo": ("kilo", "kilocode")}.get(agent, (agent,))
-        found = any(path.is_dir() for path in directories) or any(shutil.which(name) for name in names)
+        found = (not installed_only and any(path.is_dir() for path in directories)) or any(shutil.which(name) for name in names)
         for directory in BINARY_DIRECTORIES + ("~/.opencode/bin",):
             for name in names:
                 path = Path(directory).expanduser() / (name + ".exe" if os.name == "nt" else name)

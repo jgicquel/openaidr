@@ -239,7 +239,9 @@ def test_local_posture_shows_agents_found_by_hook_detection(tmp_path, monkeypatc
     cfg.update(connection_mode="free", tenant_id="local-account")
     cfg.save()
     detected = {agent: False for agent in hooks.APP_EVENTS}
-    monkeypatch.setattr(hooks, "detect_apps", lambda config=None: dict(detected))
+    calls = []
+    # A leftover configuration directory must not count: the posture asks for evidence only.
+    monkeypatch.setattr(hooks, "detect_apps", lambda config=None, installed_only=False: calls.append(installed_only) or dict(detected))
 
     nothing = local_posture.read(cfg)
     assert nothing["groups"]["apps"]["total"] == 0
@@ -262,3 +264,4 @@ def test_local_posture_shows_agents_found_by_hook_detection(tmp_path, monkeypatc
     again = local_posture.read(cfg)
     assert [row["product"] for row in again["groups"]["apps"]["items"]] == ["kilo-code"]
     assert again["groups"]["apps"]["items"][0]["source"] == "openaidr-cli"
+    assert calls and all(calls)

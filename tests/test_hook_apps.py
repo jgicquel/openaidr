@@ -378,8 +378,17 @@ def test_app_homes_detection_and_disabled_settings(tmp_path, monkeypatch, sensor
     assert detect_apps()["antigravity"] and detect_apps()["copilot"]
     # Kilo Code's VS Code extension ships its own CLI, so the extension alone proves the app.
     assert not detect_apps()["kilo"]
+    # A leftover configuration directory is enough to set hooks up, but is no evidence of an installation.
+    (tmp_path / "kilo-custom").mkdir()
+    assert detect_apps()["kilo"] and not detect_apps(installed_only=True)["kilo"]
     (tmp_path / ".vscode/extensions/kilocode.kilo-code-7.8.32-win32-x64").mkdir(parents=True)
-    assert detect_apps()["kilo"]
+    assert detect_apps()["kilo"] and detect_apps(installed_only=True)["kilo"]
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/bin/kilo" if name == "kilo" else None)
+    (tmp_path / ".vscode/extensions/kilocode.kilo-code-7.8.32-win32-x64").rmdir()
+    assert detect_apps(installed_only=True)["kilo"]
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    assert not detect_apps(installed_only=True)["kilo"]
+    (tmp_path / ".vscode/extensions/kilocode.kilo-code-7.8.32-win32-x64").mkdir()
     path = tmp_path / "antigravity.json"
     path.write_text(json.dumps({"openaidr": {"enabled": False}}))
     hooks.install(path, sensor_executable, "antigravity")

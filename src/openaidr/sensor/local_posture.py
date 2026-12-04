@@ -14,7 +14,8 @@ MAX_BYTES = 600 << 10
 STATUSES = ("ok", "partial", "error", "unavailable")
 METADATA = ("description", "license", "repository_url", "source_url", "revision", "content_sha256")
 # Agents whose installation the scans cannot see (an editor extension, a per-user binary) but that the
-# hook setup already detects. Their presence is reported as detected, without a version or a location.
+# hook setup already detects. Only a binary or an extension counts, not a leftover configuration
+# directory. Their presence is reported as detected, without a version or a location.
 HOOK_DETECTED = {"kilo": "Kilo Code"}
 
 
@@ -69,7 +70,7 @@ def _hook_detected(config):
     from . import hooks
 
     try:
-        found = hooks.detect_apps(config)
+        found = hooks.detect_apps(config, installed_only=True)
     except (OSError, ValueError):
         return []
     return [(agent, name) for agent, name in HOOK_DETECTED.items() if found.get(agent)]
